@@ -1,0 +1,45 @@
+name: Native publication probe
+on:
+  workflow_dispatch:
+    inputs:
+      expected_revision:
+        description: Exact disposable qualification commit
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: publication-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    container: ghcr.io/archlinux/archlinux@sha256:1b2a9bffe7068f1fdfddec3e2db27dbfe760114209cf4821c32c00d3baab1f13
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare native Arch environment
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = T4T3Z0R/package-publication-probe-r06
+          test "$GITHUB_REPOSITORY_ID" = 1502211994
+          test "$GITHUB_REF" = refs/heads/main
+          pacman -Syu --noconfirm --needed base-devel git curl python gnupg libarchive zstd
+          pacman --version
+          gpg --version
+      - name: Execute isolated replacement publisher qualification
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EXPECTED_REVISION: ${{ inputs.expected_revision }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$EXPECTED_REVISION"
+          src=$(mktemp -d)
+          git -C "$src" init
+          git -C "$src" fetch --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$EXPECTED_REVISION"
+          python -B -u "$src/probe-service.py"
